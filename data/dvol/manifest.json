@@ -1,0 +1,16 @@
+{
+ "source": "Deribit DVOL (BTC), public/get_volatility_index_data, hourly close",
+ "attribution": "DVOL data: Deribit",
+ "units": "annualized implied volatility, percent",
+ "years": [
+  2021,
+  2022,
+  2023,
+  2024,
+  2025,
+  2026
+ ],
+ "first": 1616544000000,
+ "last": 1797235200000,
+ "bars": 50192
+}

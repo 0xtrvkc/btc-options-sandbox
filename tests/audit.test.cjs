@@ -289,6 +289,33 @@ test('fix 8: default lookback starts in 2019 and stale years are detected',()=>{
   assert.equal(ctx.lookbackCutoff({lookback:'since2019'},Date.UTC(2026,0,1)),Date.UTC(2019,0,1));assert.equal(ctx.lookbackCutoff({lookback:'all'},0),-Infinity);near(ctx.lookbackCutoff({lookback:'2'},Date.UTC(2026,0,1)),Date.UTC(2026,0,1)-2*365.25*DAY);
   assert(html.includes('<option value="since2019" selected>'));const flat=Array.from({length:300},(_,i)=>({ts:Date.UTC(2012,0,1)+i*HOUR,close:i<200?5:5+i}));assert.equal(JSON.stringify(ctx.staleYears(flat)),"[2012]");
 });
+test('DVOL delta source uses only the last completed hourly bar before entry',()=>{
+  assert(html.includes('<option value="dvol">'));assert(html.includes('<div class="term-name">DVOL</div>'));assert(ctx.HELP_TEXT.DVOL);
+  const t0=Date.UTC(2024,0,5),bars=ctx.parseDvolShard({t0:t0-3*HOUR,step:HOUR,c:[40,null,50,60]},new Map());
+  assert.equal(bars.size,3);assert.equal(bars.get(t0),.6);assert.throws(()=>ctx.parseDvolShard({t0,step:DAY,c:[1]},new Map()));
+  const st=ctx.dvolState();st.bars=bars;
+  near(ctx.dvolBefore(t0),.5);                // bar starting at t0 is not complete at t0
+  near(ctx.dvolBefore(t0+HOUR),.6);           // ...but is one hour later
+  near(ctx.dvolBefore(t0+30*60000),.5);       // mid-hour entry still uses the prior completed bar
+  near(ctx.dvolBefore(t0-HOUR),.4);           // missing hour falls back to the latest earlier completed bar
+  assert(Number.isNaN(ctx.dvolBefore(t0+10*HOUR)));  // never reaches further back than six hours
+  assert(Number.isNaN(ctx.dvolBefore(t0-10*DAY)));   // before coverage: no delta, no silent RV substitute
+  st.bars=new Map();
+});
+(async()=>{
+  await new Promise(r=>setTimeout(r,50));
+  const origFetch=ctx.fetch,urls=[],t0=Date.UTC(2023,11,31,20),y=Date.UTC(2024,0,1);let fail=false;
+  ctx.fetch=async url=>{urls.push(url);if(fail)throw Error('dvol down');const f=url.split('/').pop(),body=f==='manifest.json'?{years:[2023,2024]}:f.endsWith('2023.json')?{t0,step:HOUR,c:[50,51,52,53]}:{t0:y,step:HOUR,c:[54,55]};return{ok:true,status:200,json:async()=>body};};
+  try{
+    seed();ctx.state.dvol=undefined;nodes.historicalVolSource.value='dvol';await ctx.loadDvol();const st=ctx.state.dvol;
+    assert.equal(st.status,'LOADED');assert.equal(st.bars.size,6);assert.equal(st.first,t0);assert.equal(st.last,y+HOUR);assert.equal(st.busy,false);
+    assert.equal(urls.length,3);assert(urls.every(u=>u.startsWith('./data/dvol/')));assert(nodes.dvolStatus.textContent.includes('6 hourly bars'));assert(nodes.dvolStatus.textContent.includes('Deribit'));
+    urls.length=0;await ctx.loadDvol();assert.equal(urls.length,0,'loaded data is not fetched twice');
+    fail=true;ctx.state.dvol=undefined;await ctx.loadDvol();assert.equal(ctx.state.dvol.status,'FAILED');assert(ctx.state.dvol.error.includes('dvol down'));assert.equal(ctx.state.dvol.busy,false);assert(nodes.dvolStatus.textContent.includes('RV30 and manual IV still work'));
+    assert.equal(urls.length,3,'each mirror tried once for the manifest');
+    count++;console.log('PASS DVOL loads per-year files from the same origin and degrades without throwing');
+  }catch(e){console.error(e);process.exitCode=1;}finally{ctx.fetch=origFetch;nodes.historicalVolSource.value='rv30';ctx.state.dvol=undefined;}
+})();
 (async()=>{
   await new Promise(r=>setImmediate(r));
   const origFetch=ctx.fetch,realNow=Date.now(),urls=[],mode={hist:'ok',code:0,http:200};

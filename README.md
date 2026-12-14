@@ -42,6 +42,16 @@ node tests/audit.test.cjs
 
 The suite uses synthetic fixtures, independent payoff checks, data-cutoff checks and a lightweight DOM/canvas test double. It does not replace real-browser testing. GitHub Actions runs it on pushes and pull requests using Node 24. For manual desktop/mobile inspection, open [tests/layout.html](tests/layout.html) while serving the repository over HTTP.
 
+## DVOL (historical implied volatility)
+
+`data/dvol/` holds Deribit's BTC DVOL index (30-day at-the-money implied volatility) as hourly closes from 24 Mar 2021, one file per UTC year plus `manifest.json`. Select **DVOL at entry** as the historical delta volatility source to price each session's entry delta at the DVOL of the last completed hourly bar before entry. Sessions before 2021-03-24 have no DVOL and show no delta; the app does not substitute RV. DVOL is real implied volatility but not the IV of the exact short-dated strike: it has no skew and no short-tenor term structure.
+
+- **Updates:** `.github/workflows/update-dvol.yml` runs daily at 00:37 UTC, calls Deribit's public `get_volatility_index_data` endpoint (no key, a few requests), keeps completed bars only and commits only when something changed. Run it by hand with `python scripts/update_dvol.py` (`--full` rebuilds from scratch).
+- **Size:** about 50 KB per year (15 KB gzipped). Closed years never change, so each daily commit touches only the current year's file and the manifest.
+- **Loading:** the files load in the background after price data, from this site first, then jsDelivr, then raw GitHub. If they fail, RV30 and manual IV keep working and the sidebar says so.
+
+DVOL data: Deribit.
+
 ## Why this exists
 
 Short-premium strategies can show attractive win rates while hiding unstable regimes and severe tail events. This sandbox focuses on the underlying BTC price process first:

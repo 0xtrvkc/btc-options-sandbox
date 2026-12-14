@@ -1,0 +1,36 @@
+name: Update DVOL data
+# Once a day: pull new hourly BTC DVOL bars from Deribit's public API and commit
+# only if something changed. Closed years are never rewritten, so each commit
+# touches just the current year's file (~50 KB) and the tiny manifest.
+on:
+  schedule:
+    - cron: "37 0 * * *"   # daily 00:37 UTC, after Friday 00:00 UTC entries are complete
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dvol-data-push
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch new DVOL bars (standard library only)
+        run: python scripts/update_dvol.py
+      - name: Commit and push if changed
+        run: |
+          git add data/dvol
+          if git diff --cached --quiet; then echo "No new DVOL data."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update DVOL data $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4; do
+            git push && exit 0
+            sleep $((i * 5)); git pull --rebase
+          done
+          exit 1
